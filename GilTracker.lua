@@ -9,9 +9,7 @@ local os = os
 GilTracker = {}
 GilTracker.name = "Gil Tracker"
 GilTracker.open = true
-GilTracker.visible = true
 GilTracker.initialized = false
-GilTracker.windowName = "Gil Tracker##GilTrackerWindow"
 
 -- State
 GilTracker.startGil = 0
@@ -33,6 +31,19 @@ GilTracker.historyLimit = 12
 GilTracker.lastRecordedHour = -1
 GilTracker.historyUpdatePending = false
 GilTracker.historyUpdateTarget = 0
+GilTracker.randomSeeded = false
+
+-- UI layout constants (tweak here if needed)
+GilTracker.baseBarWidth = 174
+GilTracker.baseBarHeight = 15
+GilTracker.baseColWidth = 115
+GilTracker.baseScreenW = 1920
+GilTracker.baseScreenH = 1080
+GilTracker.barWidth = GilTracker.baseBarWidth
+GilTracker.barHeight = GilTracker.baseBarHeight
+GilTracker.colWidth = GilTracker.baseColWidth
+GilTracker.lastScreenW = 0
+GilTracker.lastScreenH = 0
 
 -- Performance: Cache for display strings to avoid formatting every frame
 GilTracker.cache = {
@@ -60,7 +71,6 @@ function GilTracker.Reset()
         GilTracker.startTime = os.time()
         
         -- Reset Statistics
-        -- Reset Statistics
         GilTracker.stats.totalIncome = 0
         GilTracker.stats.totalExpense = 0
         GilTracker.stats.hourlyRate = 0
@@ -69,7 +79,7 @@ function GilTracker.Reset()
         GilTracker.prevGil = currentGil
         
         -- Reset History
-        GilTracker.history = { { time = os.time(), gil = currentGil, isStart = true } }
+        GilTracker.history = { { time = os.time(), gil = currentGil, isStart = true, delta = 0 } }
         GilTracker.lastRecordedHour = tonumber(os.date("%H"))
         GilTracker.historyUpdatePending = false
         
@@ -100,6 +110,10 @@ function GilTracker.UpdateData()
     local cGil = GilTracker.GetGil()
     if (cGil ~= nil) then
         GilTracker.currentGil = cGil
+    end
+
+    if (GilTracker.startTime == 0) then
+        return cGil
     end
 
     local now = os.time()
@@ -141,7 +155,7 @@ function GilTracker.UpdateData()
          GilTracker.lastRecordedHour = currentHour
          -- Init history if empty
          if (#GilTracker.history == 0) then
-             table.insert(GilTracker.history, { time = now, gil = GilTracker.currentGil, isStart = true })
+             table.insert(GilTracker.history, { time = now, gil = GilTracker.currentGil, isStart = true, delta = 0 })
          end
     end
 
@@ -154,7 +168,12 @@ function GilTracker.UpdateData()
         end
         
         if (now >= GilTracker.historyUpdateTarget) then
-            table.insert(GilTracker.history, { time = now, gil = GilTracker.currentGil })
+            local prev = GilTracker.history[#GilTracker.history]
+            local delta = 0
+            if (prev and prev.gil ~= nil) then
+                delta = GilTracker.currentGil - prev.gil
+            end
+            table.insert(GilTracker.history, { time = now, gil = GilTracker.currentGil, delta = delta })
             if (#GilTracker.history > GilTracker.historyLimit + 1) then -- Keep one extra for delta calc
                 table.remove(GilTracker.history, 1)
             end
@@ -168,18 +187,16 @@ function GilTracker.UpdateData()
     return cGil
 end
 
-function GilTracker.Draw(event, tick)
-    if (not GilTracker.open) then return end
-
-    local now = os.clock()
-        
-    -- Initialization Logic (Run regardless of visibility so data is ready)
+function GilTracker.Tick(now)
     if (not GilTracker.initialized) then
-        -- Throttle init checks too
         if (now - GilTracker.lastUpdate > 1.0) then 
             GilTracker.lastUpdate = now
             local currentGil = GilTracker.GetGil()
             if (currentGil ~= nil) then
+                if (not GilTracker.randomSeeded) then
+                    math.randomseed(os.time())
+                    GilTracker.randomSeeded = true
+                end
                 GilTracker.startGil = currentGil
                 GilTracker.currentGil = currentGil
                 GilTracker.prevGil = currentGil
@@ -191,17 +208,50 @@ function GilTracker.Draw(event, tick)
             end
         end
     else
-        -- Main Logic Throttling (Run regardless of visibility)
         if (now - GilTracker.lastUpdate > GilTracker.updateInterval) then
             GilTracker.lastUpdate = now
             GilTracker.UpdateData()
         end
     end
+end
+
+function GilTracker.UpdateLayout(sw, sh)
+    if (sw == GilTracker.lastScreenW and sh == GilTracker.lastScreenH) then
+        return
+    end
+    GilTracker.lastScreenW = sw
+    GilTracker.lastScreenH = sh
+
+    local scaleW = sw / GilTracker.baseScreenW
+    local scaleH = sh / GilTracker.baseScreenH
+    local scale = math.min(scaleW, scaleH)
+    if (scale < 0.75) then scale = 0.75 end
+    if (scale > 1.5) then scale = 1.5 end
+
+    GilTracker.barWidth = math.floor(GilTracker.baseBarWidth * scale + 0.5)
+    GilTracker.barHeight = math.floor(GilTracker.baseBarHeight * scale + 0.5)
+    local labelW = 0
+    labelW = math.max(labelW, GUI:CalcTextSize("Starting Gil:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Current Gil:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Total Profit:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Hourly Rate:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Daily Rate:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Total Income:"))
+    labelW = math.max(labelW, GUI:CalcTextSize("Total Expense:"))
+    local baseCol = math.floor(GilTracker.baseColWidth * scale + 0.5)
+    local labelCol = math.floor(labelW + 10)
+    GilTracker.colWidth = math.max(baseCol, labelCol)
+end
+
+function GilTracker.Draw(event, tick)
+    if (not GilTracker.open) then return end
 
     -- Fixed Window Setup
     local sw, sh = GUI:GetScreenSize()
-    local barHeight = 15
-    local barWidth = 174
+    GilTracker.UpdateLayout(sw, sh)
+    local barHeight = GilTracker.barHeight
+    local barWidth = GilTracker.barWidth
+    local colWidth = GilTracker.colWidth
     
     -- Position at bottom right
     GUI:SetNextWindowPos(sw - barWidth, sh - barHeight, GUI.SetCond_Always)
@@ -229,33 +279,9 @@ function GilTracker.Draw(event, tick)
         
         local isHovered = GUI:IsWindowHovered() or GUI:IsItemHovered()
 
-        local now = os.clock()
-        
-        -- Initialization Logic
         if (not GilTracker.initialized) then
-            -- Throttle init checks
-            if (now - GilTracker.lastUpdate > 1.0) then 
-                GilTracker.lastUpdate = now
-                local currentGil = GilTracker.GetGil()
-                if (currentGil ~= nil) then
-                    GilTracker.startGil = currentGil
-                    GilTracker.currentGil = currentGil
-                    GilTracker.prevGil = currentGil
-                    GilTracker.startTime = os.time()
-                    GilTracker.initialized = true
-
-                    GilTracker.UpdateData()
-                end
-            end
-            
             GUI:Text("Init...")
         else
-            -- Main Logic Throttling
-            if (now - GilTracker.lastUpdate > GilTracker.updateInterval) then
-                GilTracker.lastUpdate = now
-                GilTracker.UpdateData()
-            end
-            
             -- Draw Content
             -- Time
             GUI:Text(GilTracker.cache.time)
@@ -279,8 +305,6 @@ function GilTracker.Draw(event, tick)
                 GUI:BeginTooltip()
                 GUI:TextColored(1, 0.8, 0.2, 1, "Gil Tracker Details")
                 GUI:Separator()
-                
-                local colWidth = 115 -- Width for tight right alignment
 
                 -- Session Stats
                 GUI:Text("Starting Gil:") GUI:SameLine(colWidth) GUI:Text(GilTracker.FormatNumber(GilTracker.startGil))
@@ -320,12 +344,7 @@ function GilTracker.Draw(event, tick)
                         if (item.isStart) then
                             GUI:TextColored(0.7, 0.7, 0.7, 1, "Start")
                         else
-                            -- Calculate delta from previous entry
-                            local delta = 0
-                            if (i > 1) then
-                                delta = item.gil - GilTracker.history[i-1].gil
-                            end
-                            
+                            local delta = item.delta or 0
                             local prefix = (delta > 0 and "+") or ""
                             local color = (delta > 0 and {0.6, 1.0, 0.6, 1.0}) or (delta < 0 and {1.0, 0.6, 0.6, 1.0}) or {1,1,1,1}
                             GUI:TextColored(color[1], color[2], color[3], color[4], prefix .. GilTracker.FormatNumber(delta))
@@ -359,5 +378,13 @@ function GilTracker.Draw(event, tick)
     GUI:PopStyleVar(2)
 end
 
+function GilTracker.Update(event, tick)
+    local now = os.clock()
+    GilTracker.Tick(now)
+end
+
 -- Register Event
-RegisterEventHandler("Gameloop.Draw", GilTracker.Draw, "GilTracker_Draw")
+if (RegisterEventHandler) then
+    RegisterEventHandler("Gameloop.Update", GilTracker.Update, "GilTracker_Update")
+    RegisterEventHandler("Gameloop.Draw", GilTracker.Draw, "GilTracker_Draw")
+end
