@@ -222,25 +222,10 @@ function GilTracker.UpdateLayout(sw, sh)
     GilTracker.lastScreenW = sw
     GilTracker.lastScreenH = sh
 
-    local scaleW = sw / GilTracker.baseScreenW
-    local scaleH = sh / GilTracker.baseScreenH
-    local scale = math.min(scaleW, scaleH)
-    if (scale < 0.75) then scale = 0.75 end
-    if (scale > 1.5) then scale = 1.5 end
-
-    GilTracker.barWidth = math.floor(GilTracker.baseBarWidth * scale + 0.5)
-    GilTracker.barHeight = math.floor(GilTracker.baseBarHeight * scale + 0.5)
-    local labelW = 0
-    labelW = math.max(labelW, GUI:CalcTextSize("Starting Gil:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Current Gil:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Total Profit:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Hourly Rate:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Daily Rate:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Total Income:"))
-    labelW = math.max(labelW, GUI:CalcTextSize("Total Expense:"))
-    local baseCol = math.floor(GilTracker.baseColWidth * scale + 0.5)
-    local labelCol = math.floor(labelW + 10)
-    GilTracker.colWidth = math.max(baseCol, labelCol)
+    -- Keep original fixed sizing (no scaling) to avoid clipping.
+    GilTracker.barWidth = GilTracker.baseBarWidth
+    GilTracker.barHeight = GilTracker.baseBarHeight
+    GilTracker.colWidth = GilTracker.baseColWidth
 end
 
 function GilTracker.Draw(event, tick)
